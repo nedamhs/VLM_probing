@@ -1,0 +1,46 @@
+#!/bin/bash
+# Run any GPU step of the project on UCI HPC3.
+#
+# Submit from the repo root; the first argument is the script, the rest go to it:
+#   sbatch scripts/run.sbatch src/zero_shot.py --split test
+#   sbatch scripts/run.sbatch src/zero_shot.py --split valid --limit 20
+#   sbatch scripts/run.sbatch src/extract.py --prompt neutral
+#
+# free-gpu needs no GPU allocation, but jobs can be preempted. zero_shot.py
+# resumes where it stopped; extract.py restarts from scratch (it takes minutes).
+# To use a paid GPU allocation instead:
+#   sbatch --partition=gpu --account=<LAB>_LAB_GPU scripts/run.sbatch src/zero_shot.py
+# Override the time limit with e.g. `sbatch --time=08:00:00 ...`.
+#
+#SBATCH --job-name=qwen3vl
+#SBATCH --partition=free-gpu
+#SBATCH --gres=gpu:1
+#SBATCH --cpus-per-task=4
+#SBATCH --mem=32G
+#SBATCH --time=04:00:00
+#SBATCH --requeue
+#SBATCH --output=logs/%x-%j.out
+
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+    echo "usage: sbatch scripts/run.sbatch <script.py> [args...]" >&2
+    exit 1
+fi
+
+ENV_PATH=${ENV_PATH:-/pub/$USER/envs/vlm}
+export HF_HOME=${HF_HOME:-/pub/$USER/vlm_probing/hf_cache}
+export HF_HUB_OFFLINE=1          # weights must already be downloaded on a login node
+export TOKENIZERS_PARALLELISM=false
+
+module load anaconda             # adjust to the version shown by `module avail anaconda`
+source "$(conda info --base)/etc/profile.d/conda.sh"
+conda activate "$ENV_PATH"
+
+echo "host=$(hostname)  job=$SLURM_JOB_ID  start=$(date)  cmd=python $*"
+nvidia-smi --query-gpu=name,memory.total --format=csv
+python -c "import torch, transformers; print('torch', torch.__version__, 'transformers', transformers.__version__)"
+
+python "$@"
+
+echo "end=$(date)"
