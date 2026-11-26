@@ -28,10 +28,11 @@ if [[ $# -lt 1 ]]; then
     exit 1
 fi
 
-ENV_PATH=${ENV_PATH:-/pub/$USER/envs/vlm}
+ENV_PATH=${ENV_PATH:-$HOME/envs/vlm}
 export HF_HOME=${HF_HOME:-/pub/$USER/vlm_probing/hf_cache}
 export HF_HUB_OFFLINE=1          # weights must already be downloaded on a login node
 export TOKENIZERS_PARALLELISM=false
+export PYTHONNOUSERSITE=1        # ignore stray `pip install --user` packages in ~/.local
 
 module load anaconda             # adjust to the version shown by `module avail anaconda`
 source "$(conda info --base)/etc/profile.d/conda.sh"
@@ -39,7 +40,7 @@ conda activate "$ENV_PATH"
 
 echo "host=$(hostname)  job=$SLURM_JOB_ID  start=$(date)  cmd=python $*"
 nvidia-smi --query-gpu=name,memory.total --format=csv
-python -c "import torch, transformers; print('torch', torch.__version__, 'transformers', transformers.__version__)"
+python -c "import sys, torch, transformers; print(sys.executable, sys.version.split()[0], 'torch', torch.__version__, 'transformers', transformers.__version__)"
 
 python "$@"
 

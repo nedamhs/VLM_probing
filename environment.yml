@@ -1,6 +1,6 @@
 #   module load anaconda            
-#   conda env create -p /pub/$USER/envs/vlm -f environment.yml
-#   conda activate /pub/$USER/envs/vlm
+#   conda env create -p $HOME/envs/vlm -f environment.yml
+#   conda activate $HOME/envs/vlm
 # After it works, freeze exact versions for the report:
 #   pip freeze > requirements.lock.txt
 name: vlm
@@ -13,9 +13,8 @@ dependencies:
       - --extra-index-url https://download.pytorch.org/whl/cu121
       - torch==2.5.1
       - torchvision==0.20.1
-      - transformers>=4.57.0   # first release with Qwen3-VL
+      - transformers>=4.57.0,<5   # 4.57 = first release with Qwen3-VL; pulls in a compatible huggingface_hub
       - accelerate>=1.0
-      - huggingface_hub[cli]
       - qwen-vl-utils
       - scikit-learn
       - pandas
