@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from functools import partial
 from pathlib import Path
 
 import pandas as pd
@@ -55,8 +56,11 @@ def rotate(image: Image.Image) -> Image.Image:
 
 
 # name -> function(image) -> image. Add new perturbations here.
+# Three padding sizes test whether the flip rate grows with more padding.
 PERTURBATIONS = {
-    "pad": pad,
+    "pad05": partial(pad, fraction=0.05),
+    "pad15": partial(pad, fraction=0.15),
+    "pad30": partial(pad, fraction=0.30),
     "flip": flip,
     "rotate": rotate,
 }
