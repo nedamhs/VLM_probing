@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pandas as pd
 import torch
 from PIL import Image
 from tqdm import tqdm
@@ -29,7 +30,8 @@ from data import CRITERIA, DEFAULT_DATA_DIR, REPO_ROOT, load_split  # noqa: E402
 
 DEFAULT_MODEL = "openai/clip-vit-base-patch16"
 # Any CLIP-format model on Hugging Face works via --model, e.g. the dermatology CLIP:
-# DEFAULT_MODEL = "suinleelab/monet"   # MONET: python src/clip_zero_shot.py --model suinleelab/monet
+# DEFAULT_MODEL = "suinleelab/monet"   
+# # MONET: python src/clip_zero_shot.py --model suinleelab/monet
 
 
 def parse_args() -> argparse.Namespace:
@@ -41,12 +43,17 @@ def parse_args() -> argparse.Namespace:
                    help="random sample of N cases, fixed seed (meta.csv is sorted by diagnosis, "
                         "so the first N would all be one or two diagnoses)")
     p.add_argument("--out", default=None, help="output .jsonl (default: outputs/zero_shot/<auto>.jsonl)")
+    p.add_argument("--manifest", default=None,
+                   help="run on the images listed in a perturbation manifest.csv (from perturbation.py) "
+                        "instead of a split; each output line also records the image version")
     return p.parse_args()
 
 
 def default_out_path(args) -> Path:
     """Same naming as zero_shot.py: <model>_<split>_derm_<prompt version>.jsonl"""
     model_short = args.model.rstrip("/").split("/")[-1]
+    if args.manifest:  # perturbation runs go next to their manifest
+        return Path(args.manifest).parent / f"{model_short}_perturbations_{CLIP_PROMPT_VERSION}.jsonl"
     name = f"{model_short}_{args.split}_derm_{CLIP_PROMPT_VERSION}"
     if args.limit:
         name += f"_limit{args.limit}"  # quick tests never overwrite a full run
@@ -115,20 +122,27 @@ def main() -> None:
     args = parse_args()
 
     # --- 4a: load the data ---------------------------------------------------
-    df = load_split(args.split, args.data_dir)
+    if args.manifest:
+        df = pd.read_csv(args.manifest)   # one row per case x version
+        path_col = "image_path"
+        source = f"manifest {args.manifest}"
+    else:
+        df = load_split(args.split, args.data_dir)
+        path_col = "derm_path"
+        source = f"split={args.split!r}"
     if args.limit:
         df = df.sample(n=min(args.limit, len(df)), random_state=0).sort_values("idx")
 
-    missing = [p for p in df["derm_path"] if not Path(p).exists()]
+    missing = [p for p in df[path_col] if not Path(p).exists()]
     if missing:
         sys.exit(f"{len(missing)} images missing, e.g. {missing[:3]}")
 
-    print(f"{len(df)} cases from split={args.split!r}")
+    print(f"{len(df)} images from {source}")
 
     # --- 4b: images -> CLIP embeddings ---------------------------------------
     model, processor, device = load_clip(args.model)
     t0 = time.time()
-    image_emb = encode_images(model, processor, device, df["derm_path"].tolist())
+    image_emb = encode_images(model, processor, device, df[path_col].tolist())
     print(f"image embeddings: {tuple(image_emb.shape)} in {time.time() - t0:.1f}s")
 
     # --- 4c: pick the best sentence per target -------------------------------
@@ -144,7 +158,7 @@ def main() -> None:
     # two lines per image, like Qwen: task "features" (all 7 criteria) and
     # task "diagnosis". evaluate_zero_shot.py only needs idx, task and labels.
     tasks = {"features": CRITERIA, "diagnosis": ["diagnosis"]}
-    out_path = Path(args.out) if args.out else default_out_path(args)
+    out_path = (Path(args.out) if args.out else default_out_path(args)).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with out_path.open("w") as f:  # overwrite: a full run takes ~1-2 min
@@ -156,7 +170,8 @@ def main() -> None:
                     "split": row.split,
                     "task": task,
                     "image_type": "derm",
-                    "image": row.derm,
+                    "image": getattr(row, path_col) if args.manifest else row.derm,
+                    **({"version": row.version} if args.manifest else {}),
                     "model": args.model,
                     "prompt_version": CLIP_PROMPT_VERSION,
                     "labels": {k: preds[k][i] for k in keys},
@@ -165,7 +180,8 @@ def main() -> None:
                 }
                 f.write(json.dumps(record) + "\n")
     print(f"wrote {2 * len(df)} lines -> {out_path}")
-    print(f"score with: python src/evaluate_zero_shot.py {out_path.relative_to(REPO_ROOT)}")
+    if not args.manifest:  # perturbation runs are compared version vs version, not scored here
+        print(f"score with: python src/evaluate_zero_shot.py {out_path.relative_to(REPO_ROOT)}")
 
 
 if __name__ == "__main__":
