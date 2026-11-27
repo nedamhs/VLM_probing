@@ -11,10 +11,11 @@
 # To use a paid GPU allocation instead:
 #   sbatch --partition=gpu --account=<LAB>_LAB_GPU scripts/run.sbatch src/zero_shot.py
 # Override the time limit with e.g. `sbatch --time=08:00:00 ...`.
+# GPU is pinned to A30 (bf16) so every experiment uses the same precision.
 #
 #SBATCH --job-name=qwen3vl
 #SBATCH --partition=free-gpu
-#SBATCH --gres=gpu:1
+#SBATCH --gres=gpu:A30:1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=32G
 #SBATCH --time=04:00:00

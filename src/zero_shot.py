@@ -58,10 +58,14 @@ def load_model(model_id: str):
     import torch
     from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
 
-    if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
+    # bf16 needs compute capability >= 8 (A30/A100/L40S/H100). torch.cuda.is_bf16_supported()
+    # also returns True on V100, where bf16 is emulated and ~10x slower, so check directly.
+    if torch.cuda.is_available() and torch.cuda.get_device_capability(0)[0] >= 8:
         dtype = torch.bfloat16
     elif torch.cuda.is_available():
-        dtype = torch.float16  # e.g. V100
+        dtype = torch.float16
+        print("WARNING: pre-Ampere GPU (e.g. V100), using fp16. Results may differ slightly "
+              "from bf16 runs; use the same GPU type for all experiments.", flush=True)
     else:
         dtype = torch.float32
     # put the whole model on one GPU; "auto" can silently offload layers to CPU,
@@ -140,6 +144,7 @@ def main() -> None:
                 "image_type": args.image_type,
                 "image": getattr(row, args.image_type),
                 "model": args.model,
+                "dtype": str(model.dtype),
                 "prompt_version": PROMPT_VERSION,
                 "raw_output": text,
                 **parsed,
