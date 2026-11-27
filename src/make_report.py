@@ -225,13 +225,14 @@ def fig_feature_calls(calls: pd.DataFrame, out: Path) -> None:
                label="true feature vs true melanoma (reference)", zorder=3)
     ax.axvline(1, color=MUTED, lw=1, ls="--")
     ax.set_xscale("log")
-    from matplotlib.ticker import FixedLocator, NullLocator, ScalarFormatter
+    from matplotlib.ticker import FixedLocator, NullLocator
     lo_all = np.nanmin(c[["or_vs_pred_mel_ci_low", "or_vs_true_mel_ci_low"]].to_numpy())
     hi_all = np.nanmax(c[["or_vs_pred_mel_ci_high", "or_vs_true_mel_ci_high"]].to_numpy())
     ticks = [t for t in (0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200) if lo_all / 1.5 <= t <= hi_all * 1.5]
     ax.xaxis.set_major_locator(FixedLocator(ticks))
     ax.xaxis.set_minor_locator(NullLocator())
-    ax.xaxis.set_major_formatter(ScalarFormatter())
+    from matplotlib.ticker import FuncFormatter
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
     ax.set_yticks(y, [NAMES[k] for k in c["criterion"]])
     ax.set_xlabel('odds ratio of melanoma when the model says "present"\n(log scale, 95% CI)')
     ax.grid(axis="x", color=GRID, lw=0.8)
@@ -258,6 +259,9 @@ def probing(probes_dir: Path, out_fig: Path, out_tab: Path, pooling: str) -> Non
     targets = [t for t in CRITERIA + ["diagnosis"] if t in set(res["target"])]
     l0 = res[res["layer"] == 0].set_index("target")
     plus = comps[comps["comparison"] == "layer 0 + dx - dx_baseline"].set_index("target")
+    # each layer's shuffled control is a single permutation, so it is noisy; the mean
+    # over all layers is a steadier chance estimate
+    chance = res.groupby("target")["test_macro_f1_shuffled"].mean()
     plt = _plt()
 
     # fig2: macro-F1 comparison
@@ -282,8 +286,8 @@ def probing(probes_dir: Path, out_fig: Path, out_tab: Path, pooling: str) -> Non
         ok = ~np.isnan(v)
         ax.errorbar(v[ok], (y + dy)[ok], xerr=[(v - lo)[ok], (hi - v)[ok]], fmt=mk, color=col,
                     ms=6, lw=1.5, capsize=0, mec="white", mew=0.8, label=lab)
-    ax.scatter([l0.loc[t, "test_macro_f1_shuffled"] for t in targets], y, marker="|", s=120,
-               color=MUTED, lw=2, label="shuffled-label control", zorder=3)
+    ax.scatter([chance[t] for t in targets], y, marker="|", s=120,
+               color=MUTED, lw=2, label="shuffled-label control (mean over layers)", zorder=3)
     ax.set_yticks(y, [NAMES[t] for t in targets])
     ax.set_xlabel("test macro-F1 (95% bootstrap CI)")
     ax.set_xlim(0.1, 0.9)
@@ -291,7 +295,7 @@ def probing(probes_dir: Path, out_fig: Path, out_tab: Path, pooling: str) -> Non
     ax.set_axisbelow(True)
     handles, labels = ax.get_legend_handles_labels()
     order = [labels.index(l) for l in ("linear probe, layer 0", "diagnosis-only baseline",
-                                       "model's zero-shot answer", "shuffled-label control")]
+                                       "model's zero-shot answer", "shuffled-label control (mean over layers)")]
     ax.legend([handles[i] for i in order], [labels[i] for i in order],
               loc="lower center", bbox_to_anchor=(0.45, 1.0), ncol=2, fontsize=8)
     _save(fig, out_fig, "fig2_macro_f1")
@@ -307,7 +311,7 @@ def probing(probes_dir: Path, out_fig: Path, out_tab: Path, pooling: str) -> Non
         ax.fill_between(g["layer"], g["test_macro_f1_ci_low"], g["test_macro_f1_ci_high"],
                         color=BLUE, alpha=0.15, lw=0)
         ax.plot(g["layer"], g["test_macro_f1"], color=BLUE, lw=2)
-        ax.plot(g["layer"], g["test_macro_f1_shuffled"], color=MUTED, lw=1, ls="--")
+        ax.axhline(chance[t], color=MUTED, lw=1, ls="--")
         r = refs.loc[t]
         if pd.notna(r.get("dx_baseline_macro_f1", np.nan)):
             ax.axhline(r["dx_baseline_macro_f1"], color=AQUA, lw=1.5, ls=":")
@@ -324,7 +328,7 @@ def probing(probes_dir: Path, out_fig: Path, out_tab: Path, pooling: str) -> Non
         ax.set_ylabel("test macro-F1")
     from matplotlib.lines import Line2D
     handles = [Line2D([], [], color=BLUE, lw=2, label="linear probe (95% CI)"),
-               Line2D([], [], color=MUTED, lw=1, ls="--", label="shuffled-label control"),
+               Line2D([], [], color=MUTED, lw=1, ls="--", label="shuffled-label control (mean over layers)"),
                Line2D([], [], color=AQUA, lw=1.5, ls=":", label="diagnosis-only baseline"),
                Line2D([], [], color=ORANGE, lw=1.5, ls="-.", label="model's zero-shot answer")]
     fig.legend(handles=handles, loc="upper center", ncol=4, fontsize=8.5)
@@ -368,7 +372,7 @@ def probing(probes_dir: Path, out_fig: Path, out_tab: Path, pooling: str) -> Non
                                   l0.loc[t, "test_macro_f1_ci_high"]),
             "Probe, best layer": f"L{int(b['layer'])}: " + _ci(b["test_macro_f1"], b["test_macro_f1_ci_low"],
                                                              b["test_macro_f1_ci_high"]),
-            "Shuffled": f"{l0.loc[t, 'test_macro_f1_shuffled']:.2f}",
+            "Shuffled (mean)": f"{chance[t]:.2f}",
             "Diagnosis only": _ci(r.get("dx_baseline_macro_f1", np.nan), r.get("dx_baseline_ci_low", np.nan),
                                   r.get("dx_baseline_ci_high", np.nan)),
             "Zero-shot": _ci(r.get("zero_shot_macro_f1", np.nan), r.get("zero_shot_ci_low", np.nan),
@@ -379,7 +383,7 @@ def probing(probes_dir: Path, out_fig: Path, out_tab: Path, pooling: str) -> Non
         })
     write_table(pd.DataFrame(rows), out_tab, "table5_probing",
                 f"Linear probes ({pooling} pooling) vs references, test macro-F1 [95% bootstrap CI]. "
-                "Best layer chosen on valid. Δ: layer-0 representation plus true diagnosis vs "
+                "Best layer chosen on valid. Shuffled: mean of the shuffled-label control over all layers. Δ: layer-0 representation plus true diagnosis vs "
                 "diagnosis alone (paired bootstrap)")
 
 
