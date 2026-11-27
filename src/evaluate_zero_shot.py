@@ -11,6 +11,8 @@ Writes to <results stem>_metrics/:
                            truly present, using detection (absent vs present) correctness;
                            removes the confound from a model that mostly answers "absent"
   feature_vs_diagnosis_cmh.csv  strata pooled with a Cochran-Mantel-Haenszel test
+  feature_calls_vs_melanoma.csv  does each feature answer track the model's own
+                           melanoma prediction or the true diagnosis? (odds ratios + CI)
   n_correct_vs_diagnosis.csv  diagnosis accuracy by number of criteria correct
   merged.csv               one row per case with GT and predictions
 
@@ -110,6 +112,66 @@ def stratified_feature_vs_diagnosis(sub: pd.DataFrame, crits: list[str]):
         odds, p = cmh_test(tables)
         cmh_rows.append({"criterion": c, "mh_odds_ratio": odds, "cmh_p": p})
     return pd.DataFrame(strata_rows), pd.DataFrame(cmh_rows)
+
+
+def odds_ratio_ci(x: pd.Series, y: pd.Series) -> dict:
+    """Odds ratio of binary y given binary x, Woolf 95% CI, Fisher p.
+
+    Adds 0.5 to every cell when any cell is zero (Haldane). Returns NaN when x or y
+    is constant, since there is then nothing to compare.
+    """
+    x, y = x.astype(bool), y.astype(bool)
+    if x.nunique() < 2 or y.nunique() < 2:
+        return {"or": np.nan, "ci_low": np.nan, "ci_high": np.nan, "p": np.nan}
+    a, b = int((x & y).sum()), int((x & ~y).sum())
+    c, d = int((~x & y).sum()), int((~x & ~y).sum())
+    _, p = fisher_exact([[a, b], [c, d]])
+    if 0 in (a, b, c, d):
+        a, b, c, d = a + 0.5, b + 0.5, c + 0.5, d + 0.5
+    log_or = np.log(a * d / (b * c))
+    se = np.sqrt(1 / a + 1 / b + 1 / c + 1 / d)
+    return {"or": float(np.exp(log_or)), "ci_low": float(np.exp(log_or - 1.96 * se)),
+            "ci_high": float(np.exp(log_or + 1.96 * se)), "p": float(p)}
+
+
+def feature_calls_vs_melanoma(sub: pd.DataFrame, crits: list[str]) -> pd.DataFrame:
+    """Does the model's feature answer track its OWN diagnosis or the TRUE diagnosis?
+
+    For each criterion, "said present" = any non-absent answer. Odds ratios of melanoma
+    given "said present", against the model's predicted melanoma and against true
+    melanoma. The reference column is the same odds ratio for the TRUE feature, i.e. how
+    strongly the real structure goes with melanoma in this data.
+
+    The features and diagnosis prompts are separate conversations, so a much stronger
+    link to the predicted than to the true diagnosis means both answers come from a
+    shared internal judgement, not from one answer conditioning the other.
+    """
+    rows = []
+    pred_mel = sub["pred_diagnosis"] == "melanoma"
+    true_mel = sub["diagnosis_group"] == "melanoma"
+    for c in crits:
+        ok = sub[f"pred_{c}"].notna()
+        said = sub.loc[ok, f"pred_{c}"] != "absent"
+        truly = sub.loc[ok, f"{c}_group"] != "absent"
+        vs_pred = odds_ratio_ci(said, pred_mel[ok])
+        vs_true = odds_ratio_ci(said, true_mel[ok])
+        ref = odds_ratio_ci(truly, true_mel[ok])
+        rows.append({
+            "criterion": c, "n": int(ok.sum()),
+            "n_said_present": int(said.sum()), "n_truly_present": int(truly.sum()),
+            "pct_pred_mel_if_said_present": pred_mel[ok][said].mean() if said.any() else np.nan,
+            "pct_pred_mel_if_said_absent": pred_mel[ok][~said].mean() if (~said).any() else np.nan,
+            "pct_true_mel_if_said_present": true_mel[ok][said].mean() if said.any() else np.nan,
+            "pct_true_mel_if_said_absent": true_mel[ok][~said].mean() if (~said).any() else np.nan,
+            **{f"or_vs_pred_mel{k}": v for k, v in
+               (("", vs_pred["or"]), ("_ci_low", vs_pred["ci_low"]),
+                ("_ci_high", vs_pred["ci_high"]), ("_p", vs_pred["p"]))},
+            **{f"or_vs_true_mel{k}": v for k, v in
+               (("", vs_true["or"]), ("_ci_low", vs_true["ci_low"]),
+                ("_ci_high", vs_true["ci_high"]), ("_p", vs_true["p"]))},
+            "ref_or_true_feature_vs_true_mel": ref["or"],
+        })
+    return pd.DataFrame(rows)
 
 
 def binary_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
@@ -225,6 +287,20 @@ def main() -> None:
         print(strata.round(3).to_string(index=False))
         print("\nPooled over strata (Cochran-Mantel-Haenszel):")
         print(cmh.round(3).to_string(index=False))
+
+        calls = feature_calls_vs_melanoma(sub, crits)
+        calls.to_csv(out_dir / "feature_calls_vs_melanoma.csv", index=False)
+        print("\nFeature answer ('said present') vs the model's own vs the true melanoma diagnosis "
+              "(odds ratios, 95% CI):")
+        show = calls[["criterion", "n_said_present"]].copy()
+        for which in ("pred", "true"):
+            show[f"OR_vs_{which}_mel"] = calls.apply(
+                lambda r: f"{r[f'or_vs_{which}_mel']:.2f} "
+                          f"[{r[f'or_vs_{which}_mel_ci_low']:.2f}, {r[f'or_vs_{which}_mel_ci_high']:.2f}]"
+                if pd.notna(r[f"or_vs_{which}_mel"]) else "n/a", axis=1)
+            show[f"p_{which}"] = calls[f"or_vs_{which}_mel_p"].round(4)
+        show["ref_OR_true_feature"] = calls["ref_or_true_feature_vs_true_mel"].round(2)
+        print(show.to_string(index=False))
 
     df.to_csv(out_dir / "merged.csv", index=False)
     print(f"\nWrote {out_dir}")
