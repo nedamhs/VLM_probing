@@ -1,6 +1,6 @@
 #   module load anaconda            
-#   conda env create -p $HOME/envs/vlm -f environment.yml
-#   conda activate $HOME/envs/vlm
+#   conda env create -p /pub/$USER/envs/vlm -f environment.yml
+#   conda activate /pub/$USER/envs/vlm
 # After it works, freeze exact versions for the report:
 #   pip freeze > requirements.lock.txt
 name: vlm

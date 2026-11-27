@@ -24,7 +24,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR))
     p.add_argument("--out", default=None, help="output .jsonl (default: outputs/zero_shot/<auto>.jsonl)")
-    p.add_argument("--limit", type=int, default=None, help="only the first N cases (smoke tests)")
+    p.add_argument("--limit", type=int, default=None,
+                   help="random sample of N cases, fixed seed (meta.csv is sorted by diagnosis, "
+                        "so the first N would all be one or two diagnoses)")
     p.add_argument("--max-new-tokens", type=int, default=256)
     p.add_argument("--dry-run", action="store_true", help="check data and print prompts; no model")
     return p.parse_args()
@@ -62,9 +64,15 @@ def load_model(model_id: str):
         dtype = torch.float16  # e.g. V100
     else:
         dtype = torch.float32
-    print(f"Loading {model_id} ({dtype}) ...", flush=True)
-    model = Qwen3VLForConditionalGeneration.from_pretrained(model_id, dtype=dtype, device_map="auto")
+    # put the whole model on one GPU; "auto" can silently offload layers to CPU,
+    # which makes generation 10-20x slower
+    device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    gpu = torch.cuda.get_device_name(0) if device != "cpu" else "none"
+    print(f"Loading {model_id} ({dtype}) on {device} [GPU: {gpu}] ...", flush=True)
+    model = Qwen3VLForConditionalGeneration.from_pretrained(model_id, dtype=dtype, device_map=device)
     model.eval()
+    devices = {str(p.device) for p in model.parameters()}
+    print(f"parameters on: {sorted(devices)}", flush=True)
     processor = AutoProcessor.from_pretrained(model_id)
     return model, processor
 
@@ -90,7 +98,7 @@ def main() -> None:
     args = parse_args()
     df = load_split(args.split, args.data_dir)
     if args.limit:
-        df = df.head(args.limit)
+        df = df.sample(n=min(args.limit, len(df)), random_state=0).sort_values("idx")
     path_col = f"{args.image_type}_path"
 
     missing = [p for p in df[path_col] if not Path(p).exists()]
