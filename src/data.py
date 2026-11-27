@@ -129,3 +129,20 @@ def load_split(split: str, data_dir: Path | str = DEFAULT_DATA_DIR) -> pd.DataFr
         raise ValueError(f"split must be one of {SPLITS} or 'all', got {split!r}")
     df = load_meta(data_dir)
     return df[df["split"] == split].reset_index(drop=True)
+
+
+def open_image(path, retries: int = 5):
+    """Open an image as RGB, retrying transient network-filesystem errors
+    (HPC3 /pub sometimes raises Errno 121/70 on reads)."""
+    import time
+
+    from PIL import Image
+
+    for attempt in range(retries):
+        try:
+            with Image.open(path) as im:
+                return im.convert("RGB")
+        except OSError:
+            if attempt == retries - 1:
+                raise
+            time.sleep(2 ** attempt)

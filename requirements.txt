@@ -1,0 +1,17 @@
+# Install into a fresh Python 3.11 env with uv (see README):
+#   uv pip install -r requirements.txt --index-strategy unsafe-best-match
+--extra-index-url https://download.pytorch.org/whl/cu121
+torch==2.5.1
+torchvision==0.20.1
+transformers>=4.57,<5   # 4.57 = first release with Qwen3-VL
+accelerate>=1.0
+qwen-vl-utils
+scikit-learn
+pandas
+numpy
+scipy
+pillow
+matplotlib
+seaborn
+jupyter
+tqdm

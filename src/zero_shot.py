@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from data import DEFAULT_DATA_DIR, REPO_ROOT, load_split  # noqa: E402
+from data import DEFAULT_DATA_DIR, REPO_ROOT, load_split, open_image  # noqa: E402
 from prompts import PROMPT_VERSION, PROMPTS, parse_output  # noqa: E402
 
 DEFAULT_MODEL = "Qwen/Qwen3-VL-4B-Instruct"
@@ -131,7 +131,7 @@ def main() -> None:
     n_fail = 0
     with out_path.open("a") as f:
         for row, task in tqdm(todo, mininterval=10):
-            image = Image.open(getattr(row, path_col)).convert("RGB")
+            image = open_image(getattr(row, path_col))
             t0 = time.time()
             text = generate(model, processor, image, PROMPTS[task], args.max_new_tokens)
             parsed = parse_output(task, text)

@@ -7,6 +7,10 @@ Writes to <results stem>_metrics/:
                            7-point score of the predicted criteria
   feature_vs_diagnosis.csv diagnosis accuracy when each criterion is recognised
                            correctly vs incorrectly (Fisher exact test)
+  feature_vs_diagnosis_stratified.csv  the same, split by whether the structure is
+                           truly present, using detection (absent vs present) correctness;
+                           removes the confound from a model that mostly answers "absent"
+  feature_vs_diagnosis_cmh.csv  strata pooled with a Cochran-Mantel-Haenszel test
   n_correct_vs_diagnosis.csv  diagnosis accuracy by number of criteria correct
   merged.csv               one row per case with GT and predictions
 
@@ -24,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import fisher_exact
+from scipy.stats import chi2, fisher_exact
 from sklearn.metrics import accuracy_score, f1_score, precision_recall_fscore_support
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -49,6 +53,63 @@ def load_predictions(path: Path) -> pd.DataFrame:
         for key, label in r["labels"].items():
             entry[f"pred_{key}"] = label
     return pd.DataFrame(per_case.values())
+
+
+def cmh_test(tables: list[np.ndarray]) -> tuple[float, float]:
+    """Cochran-Mantel-Haenszel test over 2x2 tables [[a, b], [c, d]].
+
+    Returns (Mantel-Haenszel common odds ratio, p-value with continuity correction).
+    Strata with fewer than 2 cases or an empty margin carry no information and are skipped.
+    """
+    num = den = obs_minus_exp = var = 0.0
+    for t in tables:
+        (a, b), (c, d) = np.asarray(t, dtype=float)
+        n = a + b + c + d
+        if n < 2:
+            continue
+        num += a * d / n
+        den += b * c / n
+        obs_minus_exp += a - (a + b) * (a + c) / n
+        var += (a + b) * (c + d) * (a + c) * (b + d) / (n ** 2 * (n - 1))
+    if var == 0:
+        return np.nan, np.nan
+    stat = (abs(obs_minus_exp) - 0.5) ** 2 / var
+    odds = num / den if den else np.inf
+    return odds, float(chi2.sf(stat, df=1))
+
+
+def stratified_feature_vs_diagnosis(sub: pd.DataFrame, crits: list[str]):
+    """Feature recognition vs diagnosis, stratified by the true presence of the structure.
+
+    The unstratified comparison is confounded when the model nearly always answers
+    "absent": then "feature correct" mostly means "feature truly absent", and those
+    lesions are mostly benign nevi that the model also defaults to. Within each stratum
+    (structure truly absent / truly present), compare diagnostic accuracy when the model
+    detected the structure correctly (absent vs any non-absent label) vs not, and pool
+    the strata with a CMH test.
+    """
+    strata_rows, cmh_rows = [], []
+    for c in crits:
+        s = sub[sub[f"pred_{c}"].notna()]
+        truly_present = s[f"{c}_group"] != "absent"
+        detected_ok = (s[f"pred_{c}"] != "absent") == truly_present
+        tables = []
+        for stratum, mask in (("truly_absent", ~truly_present), ("truly_present", truly_present)):
+            ok = s.loc[mask & detected_ok, "diag_correct"]
+            bad = s.loc[mask & ~detected_ok, "diag_correct"]
+            table = np.array([[ok.sum(), (~ok).sum()], [bad.sum(), (~bad).sum()]])
+            tables.append(table)
+            odds, p = fisher_exact(table) if len(ok) and len(bad) else (np.nan, np.nan)
+            strata_rows.append({
+                "criterion": c, "stratum": stratum, "n": int(mask.sum()),
+                "n_detected_ok": len(ok), "n_detected_wrong": len(bad),
+                "diag_acc_if_detected_ok": ok.mean() if len(ok) else np.nan,
+                "diag_acc_if_detected_wrong": bad.mean() if len(bad) else np.nan,
+                "odds_ratio": odds, "fisher_p": p,
+            })
+        odds, p = cmh_test(tables)
+        cmh_rows.append({"criterion": c, "mh_odds_ratio": odds, "cmh_p": p})
+    return pd.DataFrame(strata_rows), pd.DataFrame(cmh_rows)
 
 
 def binary_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict:
@@ -155,6 +216,15 @@ def main() -> None:
                 .agg(n="size", diag_accuracy="mean").reset_index())
         by_n.to_csv(out_dir / "n_correct_vs_diagnosis.csv", index=False)
         print("\n" + by_n.round(3).to_string(index=False))
+
+        strata, cmh = stratified_feature_vs_diagnosis(sub, crits)
+        strata.to_csv(out_dir / "feature_vs_diagnosis_stratified.csv", index=False)
+        cmh.to_csv(out_dir / "feature_vs_diagnosis_cmh.csv", index=False)
+        print("\nStratified by whether the structure is truly present "
+              "(correct = detected present/absent correctly):")
+        print(strata.round(3).to_string(index=False))
+        print("\nPooled over strata (Cochran-Mantel-Haenszel):")
+        print(cmh.round(3).to_string(index=False))
 
     df.to_csv(out_dir / "merged.csv", index=False)
     print(f"\nWrote {out_dir}")

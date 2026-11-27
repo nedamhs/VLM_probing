@@ -34,7 +34,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from data import DEFAULT_DATA_DIR, REPO_ROOT, load_split  # noqa: E402
+from data import DEFAULT_DATA_DIR, REPO_ROOT, load_split, open_image  # noqa: E402
 from prompts import PROMPTS  # noqa: E402
 from zero_shot import DEFAULT_MODEL, load_model  # noqa: E402
 
@@ -113,7 +113,7 @@ def main() -> None:
     pooled = {k: [] for k in POOLINGS}
     n_image_tokens = []
     for row in tqdm(df.itertuples(), total=len(df), mininterval=10):
-        image = Image.open(getattr(row, f"{args.image_type}_path")).convert("RGB")
+        image = open_image(getattr(row, f"{args.image_type}_path"))
         messages = [{"role": "user", "content": [
             {"type": "image", "image": image},
             {"type": "text", "text": prompt},

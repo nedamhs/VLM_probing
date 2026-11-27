@@ -29,7 +29,7 @@ if [[ $# -lt 1 ]]; then
     exit 1
 fi
 
-ENV_PATH=${ENV_PATH:-/pub/$USER/envs/vlm}
+ENV_PATH=${ENV_PATH:-$HOME/envs/vlm}
 export HF_HOME=${HF_HOME:-/pub/$USER/vlm_probing/hf_cache}
 export HF_HUB_OFFLINE=1          # weights must already be downloaded on a login node
 export TOKENIZERS_PARALLELISM=false
