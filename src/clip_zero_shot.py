@@ -28,6 +28,8 @@ from clip_prompts import CLIP_PROMPT_VERSION, CLIP_PROMPTS, check_prompts  # noq
 from data import CRITERIA, DEFAULT_DATA_DIR, REPO_ROOT, load_split  # noqa: E402
 
 DEFAULT_MODEL = "openai/clip-vit-base-patch16"
+# Any CLIP-format model on Hugging Face works via --model, e.g. the dermatology CLIP:
+# DEFAULT_MODEL = "suinleelab/monet"   # MONET: python src/clip_zero_shot.py --model suinleelab/monet
 
 
 def parse_args() -> argparse.Namespace:

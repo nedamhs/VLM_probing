@@ -16,7 +16,8 @@ Writes to <results stem>_metrics/:
   n_correct_vs_diagnosis.csv  diagnosis accuracy by number of criteria correct
   merged.csv               one row per case with GT and predictions
 
-Unparsed answers count as wrong in `accuracy_strict`; `accuracy` and the F1
+Unparsed answers count as wrong in `accuracy_strict`; `accuracy`,
+`balanced_accuracy` (mean per-class recall; chance = 1 / n_classes) and the F1
 scores are computed over parsed answers only (see `coverage`).
 
 Usage: python src/evaluate_zero_shot.py outputs/zero_shot/<file>.jsonl
@@ -31,7 +32,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.stats import chi2, fisher_exact
-from sklearn.metrics import accuracy_score, f1_score, precision_recall_fscore_support
+from sklearn.metrics import (accuracy_score, balanced_accuracy_score, f1_score,
+                             precision_recall_fscore_support)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -213,6 +215,7 @@ def main() -> None:
             "key": key, "n": len(df), "coverage": ok.mean(),
             "accuracy_strict": (pred == gt).mean(),
             "accuracy": accuracy_score(gt[ok], pred[ok]) if ok.any() else np.nan,
+            "balanced_accuracy": balanced_accuracy_score(gt[ok], pred[ok]) if ok.any() else np.nan,
             "macro_f1": f1_score(gt[ok], pred[ok], labels=labels, average="macro", zero_division=0) if ok.any() else np.nan,
             "majority_baseline": gt.value_counts(normalize=True).iloc[0],
         }
