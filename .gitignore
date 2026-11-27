@@ -6,3 +6,4 @@ hf_cache/
 __pycache__/
 *.pyc
 README.md
+probing.ipynb
