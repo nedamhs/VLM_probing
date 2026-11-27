@@ -20,6 +20,12 @@ set -euo pipefail
 REP_DIR=${1:-outputs/representations/Qwen3-VL-4B-Instruct_derm_neutral}
 shift || true
 
+if [[ ! -f "$REP_DIR/index.csv" ]]; then
+    echo "No representations at $(pwd)/$REP_DIR. Submit from the repo that ran extract.py" \
+         "(e.g. cd ~/VLM_probing), or pass the folder as the first argument." >&2
+    exit 1
+fi
+
 ENV_PATH=${ENV_PATH:-$HOME/envs/vlm}
 export PYTHONNOUSERSITE=1
 # one BLAS thread per worker; joblib already runs one worker per core
