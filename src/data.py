@@ -117,9 +117,30 @@ def load_meta(data_dir: Path | str = DEFAULT_DATA_DIR) -> pd.DataFrame:
     unmapped = df[grouped].isna().any(axis=1)
     assert not unmapped.any(), f"unmapped labels in rows {df.index[unmapped].tolist()}"
 
-    df["derm_path"] = df["derm"].map(lambda p: str(data_dir / "images" / p))
-    df["clinic_path"] = df["clinic"].map(lambda p: str(data_dir / "images" / p))
+    images = data_dir / "images"
+    df["derm_path"] = df["derm"].map(lambda p: str(_resolve_case(images, p)))
+    df["clinic_path"] = df["clinic"].map(lambda p: str(_resolve_case(images, p)))
     return df
+
+
+def _resolve_case(root: Path, rel: str) -> Path:
+    """root/rel, matching each path component case-insensitively if needed.
+
+    meta.csv has at least one wrong-case path (case 816: 'FCl/Fcl068.jpg', but the
+    folder is 'FCL'). macOS ignores case so it works there; Linux (HPC3) does not.
+    """
+    path = root / rel
+    if path.exists():
+        return path
+    current = root
+    for part in Path(rel).parts:
+        candidate = current / part
+        if not candidate.exists() and current.is_dir():
+            matches = [c for c in current.iterdir() if c.name.lower() == part.lower()]
+            if len(matches) == 1:
+                candidate = matches[0]
+        current = candidate
+    return current
 
 
 def load_split(split: str, data_dir: Path | str = DEFAULT_DATA_DIR) -> pd.DataFrame:

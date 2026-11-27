@@ -94,6 +94,10 @@ def main() -> None:
     df = load_split(args.split, args.data_dir)
     if args.limit:
         df = df.head(args.limit)
+    missing = [p for p in df[f"{args.image_type}_path"] if not Path(p).exists()]
+    if missing:
+        sys.exit(f"{len(missing)} images missing, e.g. {missing[:3]}. "
+                 "Restore them with `git checkout -- release_v0` before extracting.")
     model_short = args.model.rstrip("/").split("/")[-1]
     out_dir = Path(args.out) if args.out else (
         REPO_ROOT / "outputs" / "representations" / f"{model_short}_{args.image_type}_{args.prompt}")
