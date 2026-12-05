@@ -40,7 +40,8 @@ def load_answers(path: Path) -> pd.DataFrame:
             if line.strip():
                 r = json.loads(line)
                 rows.setdefault((r["idx"], r["version"]), {"idx": r["idx"], "version": r["version"]}).update(r["labels"])
-    return pd.DataFrame(rows.values())
+    # Qwen gives None for an answer it could not parse; count it as its own answer
+    return pd.DataFrame(rows.values()).fillna("unparsed")
 
 
 def main() -> None:

@@ -7,6 +7,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pandas as pd
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from data import DEFAULT_DATA_DIR, REPO_ROOT, load_split, open_image  # noqa: E402
@@ -27,6 +29,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--limit", type=int, default=None,
                    help="random sample of N cases, fixed seed (meta.csv is sorted by diagnosis, "
                         "so the first N would all be one or two diagnoses)")
+    p.add_argument("--manifest", default=None,
+                   help="run on the images in a perturbation manifest.csv (from perturbation.py) "
+                        "instead of a split; each output line also records the image version")
     p.add_argument("--max-new-tokens", type=int, default=256)
     p.add_argument("--dry-run", action="store_true", help="check data and print prompts; no model")
     return p.parse_args()
@@ -34,11 +39,14 @@ def parse_args() -> argparse.Namespace:
 
 def default_out_path(args) -> Path:
     model_short = args.model.rstrip("/").split("/")[-1]
+    if args.manifest:  # perturbation runs go next to their manifest, same naming as clip_zero_shot.py
+        return Path(args.manifest).resolve().parent / f"{model_short}_perturbations_{PROMPT_VERSION}.jsonl"
     name = f"{model_short}_{args.split}_{args.image_type}_{PROMPT_VERSION}.jsonl"
     return REPO_ROOT / "outputs" / "zero_shot" / name
 
 
-def load_done(path: Path) -> set[tuple[int, str]]:
+def load_done(path: Path) -> set[tuple]:
+    """(idx, version, task) of finished lines; version is None for split runs."""
     done = set()
     if path.exists():
         with path.open() as f:
@@ -50,7 +58,7 @@ def load_done(path: Path) -> set[tuple[int, str]]:
                     row = json.loads(line)
                 except json.JSONDecodeError:  # partial line from a killed job
                     continue
-                done.add((row["idx"], row["task"]))
+                done.add((row["idx"], row.get("version"), row["task"]))
     return done
 
 
@@ -100,10 +108,17 @@ def generate(model, processor, image, prompt: str, max_new_tokens: int) -> str:
 
 def main() -> None:
     args = parse_args()
-    df = load_split(args.split, args.data_dir)
+    if args.manifest:
+        df = pd.read_csv(args.manifest)  # one row per case x version
+        path_col = "image_path"
+        if args.image_type != "derm":
+            sys.exit("--manifest uses the dermoscopic images listed in the manifest; drop --image-type")
+    else:
+        df = load_split(args.split, args.data_dir)
+        df["version"] = None
+        path_col = f"{args.image_type}_path"
     if args.limit:
         df = df.sample(n=min(args.limit, len(df)), random_state=0).sort_values("idx")
-    path_col = f"{args.image_type}_path"
 
     missing = [p for p in df[path_col] if not Path(p).exists()]
     if missing:
@@ -112,7 +127,7 @@ def main() -> None:
     out_path = Path(args.out) if args.out else default_out_path(args)
     done = load_done(out_path)
     todo = [(row, task) for row in df.itertuples() for task in args.tasks
-            if (row.idx, task) not in done]
+            if (row.idx, row.version, task) not in done]
     print(f"{len(df)} cases x {len(args.tasks)} tasks; {len(done)} done, {len(todo)} to run -> {out_path}")
 
     if args.dry_run:
@@ -142,7 +157,8 @@ def main() -> None:
                 "split": row.split,
                 "task": task,
                 "image_type": args.image_type,
-                "image": getattr(row, args.image_type),
+                "image": getattr(row, path_col) if args.manifest else getattr(row, args.image_type),
+                **({"version": row.version} if args.manifest else {}),
                 "model": args.model,
                 "dtype": str(model.dtype),
                 "prompt_version": PROMPT_VERSION,
