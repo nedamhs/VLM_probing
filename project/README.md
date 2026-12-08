@@ -35,5 +35,6 @@ Probing Qwen3-VL-4B-Instruct for the 7-point dermoscopy checklist on Derm7pt.
 - `src/clip_extract.py` — extracts layer-wise image representations from a frozen CLIP model for probing.
 - `src/perturbation.py` — makes padded, mirrored and rotated copies of a fixed subset of test images.
 - `src/evaluate_perturbation.py` — measures how often answers flip between original and perturbed images.
+- `src/clip_gradcam.py` — Grad-CAM maps showing where CLIP/MONET look on original vs perturbed images.
 - `src/make_report.py` — produces the report's figures and tables from the zero-shot and probing outputs.
 - `src/export_sample.py` — packs the small data sample and trained probes in data/ for this notebook.
