@@ -38,11 +38,14 @@ export PYTHONNOUSERSITE=1        # ignore stray `pip install --user` packages in
 module load anaconda             # adjust to the version shown by `module avail anaconda`
 source "$(conda info --base)/etc/profile.d/conda.sh"
 conda activate "$ENV_PATH"
+# call the env's python by path: on HPC3 the anaconda module's own python can stay
+# ahead of the env on PATH even after activation
+PYTHON="$ENV_PATH/bin/python"
 
 echo "host=$(hostname)  job=$SLURM_JOB_ID  start=$(date)  cmd=python $*"
 nvidia-smi --query-gpu=name,memory.total --format=csv
-python -c "import sys, torch, transformers; print(sys.executable, sys.version.split()[0], 'torch', torch.__version__, 'transformers', transformers.__version__)"
+"$PYTHON" -c "import sys, torch, transformers; print(sys.executable, sys.version.split()[0], 'torch', torch.__version__, 'transformers', transformers.__version__)"
 
-python "$@"
+"$PYTHON" "$@"
 
 echo "end=$(date)"

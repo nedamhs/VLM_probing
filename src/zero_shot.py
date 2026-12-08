@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 import time
+import torch
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -90,8 +91,6 @@ def load_model(model_id: str):
 
 
 def generate(model, processor, image, prompt: str, max_new_tokens: int) -> str:
-    import torch
-
     messages = [{"role": "user", "content": [
         {"type": "image", "image": image},
         {"type": "text", "text": prompt},

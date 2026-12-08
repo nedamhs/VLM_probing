@@ -34,7 +34,10 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 module load anaconda             # adjust to the version shown by `module avail anaconda`
 source "$(conda info --base)/etc/profile.d/conda.sh"
 conda activate "$ENV_PATH"
+# call the env's python by path: on HPC3 the anaconda module's own python can stay
+# ahead of the env on PATH even after activation
+PYTHON="$ENV_PATH/bin/python"
 
 echo "host=$(hostname)  job=$SLURM_JOB_ID  cpus=$SLURM_CPUS_PER_TASK  start=$(date)"
-python src/probe.py "$REP_DIR" --n-jobs "$SLURM_CPUS_PER_TASK" "$@"
+"$PYTHON" src/probe.py "$REP_DIR" --n-jobs "$SLURM_CPUS_PER_TASK" "$@"
 echo "end=$(date)"
